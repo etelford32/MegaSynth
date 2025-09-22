@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>MegaSynth — AI Distortion Lane Prototype</title>
+  <style>
+    /* Minimal, clean UI — no external libs */
+    :root {
+      --bg: #0c0f14;
+      --panel: #141a22;
+      --ink: #e6f0ff;
+      --muted: #9bb0c8;
+      --accent: #7a7dff;
+      --good: #4cd4a0;
+    }
+    html, body { height: 100%; }
+    body {
+      margin: 0; font: 14px/1.3 ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Inter, Arial;
+      background: radial-gradient(1200px 600px at 20% 0%, #141b27 0%, var(--bg) 60%);
+      color: var(--ink);
+    }
+    h1 { font-size: 18px; letter-spacing: 0.5px; }
+    .shell { max-width: 1100px; margin: 24px auto; padding: 0 16px; }
+    .grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: 16px; }
+    .panel { background: var(--panel); border: 1px solid #1f2834; border-radius: 12px; padding: 16px; }
+    .row { display: grid; grid-template-columns: 120px 1fr 60px; align-items: center; gap: 8px; margin: 8px 0; }
+    .row label { color: var(--muted); }
+    input[type="range"] { width: 100%; }
+    .section-title { margin: 16px 0 8px; font-weight: 700; color: var(--muted); text-transform: uppercase; font-size: 12px; letter-spacing: 1px; }
+    .btns { display: flex; gap: 8px; align-items: center; }
+    button { background: #1e2633; color: var(--ink); border: 1px solid #2a3546; padding: 10px 14px; border-radius: 10px; cursor: pointer; }
+    button.primary { background: var(--accent); border-color: #5457ff; }
+    .small { color: var(--muted); font-size: 12px; }
+    .cols { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    select, input[type="number"], input[type="file"] { width: 100%; background: #101620; color: var(--ink); border: 1px solid #2a3546; border-radius: 8px; padding: 8px; }
+    .kbd { background: #0c111b; border: 1px solid #20293a; border-radius: 8px; display: grid; grid-template-columns: repeat(24, minmax(0, 1fr)); gap: 2px; padding: 6px; }
+    .key { height: 38px; background: #0f1522; border: 1px solid #1f2940; border-radius: 6px; }
+    .key.p { background: #18223a; }
+    .meter { height: 10px; border-radius: 6px; background: #0f1522; border: 1px solid #1f2940; overflow: hidden; }
+    .bar { height: 100%; width: 10%; background: linear-gradient(90deg, #19f, #9f7fff); }
+    details { margin: 8px 0; }
+    summary { cursor: pointer; color: var(--muted); }
+    code { color: #a6c8ff; }
+  </style>
+</head>
+<body>
+  <div class="shell">
+    <h1>🎛️ MegaSynth <span class="small">— AI Distortion Lane Prototype (WebAudio)</span></h1>
+
+    <div class="grid">
+      <!-- LEFT: Controls -->
+      <div class="panel">
+        <div class="section-title">Engine</div>
+        <div class="row"><label>Wave</label>
+          <select id="oscType">
+            <option value="sawtooth">Saw</option>
+            <option value="square">Square</option>
+            <option value="triangle">Triangle</option>
+            <option value="sine" selected>Sine</option>
+          </select>
+          <span></span>
+        </div>
+        <div class="row"><label>Pitch (Hz)</label>
+          <input id="pitch" type="range" min="40" max="880" step="1" value="110" />
+          <output id="pitchOut">110</output>
+        </div>
+        <div class="row"><label>FM Ratio</label>
+          <input id="fmRatio" type="range" min="0.1" max="8" step="0.1" value="2" />
+          <output id="fmRatioOut">2.0</output>
+        </div>
+        <div class="row"><label>FM Depth (Hz)</label>
+          <input id="fmDepth" type="range" min="0" max="800" step="1" value="0" />
+          <output id="fmDepthOut">0</output>
+        </div>
+
+        <div class="section-title">Hybrid Distortion Lane</div>
+        <div class="row"><label>Pre-Emphasis</label>
+          <input id="preEmph" type="range" min="0" max="12" step="0.1" value="3" />
+          <output id="preEmphOut">3.0 dB</output>
+        </div>
+        <div class="row"><label>Multiband Mix</label>
+          <input id="mbMix" type="range" min="0" max="1" step="0.01" value="0.7" />
+          <output id="mbMixOut">0.70</output>
+        </div>
+        <div class="cols">
+          <div>
+            <div class="row"><label>Low Drive</label>
+              <input id="lowDrive" type="range" min="0" max="1.5" step="0.01" value="0.4" />
+              <output id="lowDriveOut">0.40</output>
+            </div>
+            <div class="row"><label>Low FB</label>
+              <input id="lowFB" type="range" min="0" max="0.95" step="0.01" value="0.0" />
+              <output id="lowFBOut">0.00</output>
+            </div>
+          </div>
+          <div>
+            <div class="row"><label>Mid Drive</label>
+              <input id="midDrive" type="range" min="0" max="1.5" step="0.01" value="0.7" />
+              <output id="midDriveOut">0.70</output>
+            </div>
+            <div class="row"><label>Mid FB</label>
+              <input id="midFB" type="range" min="0" max="0.95" step="0.01" value="0.1" />
+              <output id="midFBOut">0.10</output>
+            </div>
+          </div>
+          <div>
+            <div class="row"><label>High Drive</label>
+              <input id="highDrive" type="range" min="0" max="1.5" step="0.01" value="0.9" />
+              <output id="highDriveOut">0.90</output>
+            </div>
+            <div class="row"><label>High FB</label>
+              <input id="highFB" type="range" min="0" max="0.95" step="0.01" value="0.2" />
+              <output id="highFBOut">0.20</output>
+            </div>
+          </div>
+        </div>
+        <div class="row"><label>OTT Amount</label>
+          <input id="ottAmt" type="range" min="0" max="1" step="0.01" value="0.5" />
+          <output id="ottAmtOut">0.50</output>
+        </div>
+        <div class="row"><label>AI Lane Mix</label>
+          <input id="aiMix" type="range" min="0" max="1" step="0.01" value="0.0" />
+          <output id="aiMixOut">0.00</output>
+        </div>
+        <div class="row"><label>Output Mix</label>
+          <input id="outMix" type="range" min="0" max="1" step="0.01" value="1.0" />
+          <output id="outMixOut">1.00</output>
+        </div>
+
+        <div class="section-title">AI Waveshaper (prototype)</div>
+        <div class="row"><label>Load Curves</label>
+          <input id="curveFile" type="file" accept="application/json" />
+          <span class="small">JSON: {"pos":[...], "neg":[...]}</span>
+        </div>
+
+        <div class="section-title">Transport</div>
+        <div class="btns">
+          <button id="startBtn" class="primary">Start Audio</button>
+          <button id="stopBtn">Stop</button>
+          <span class="small">(Tip: raise FM Depth then tweak drives/feedback)</span>
+        </div>
+
+        <details>
+          <summary>Developer Notes</summary>
+          <div class="small">
+            <p><strong>Goal:</strong> a minimal but extensible WebAudio prototype of MegaSynth’s <em>Hybrid Distortion Lane</em> with stubs for an AI waveshaper. Everything here is plain WebAudio — no external libs.</p>
+            <ul>
+              <li><strong>Voice engine:</strong> simple oscillator + optional FM (ratio & depth). Replace with wavetable/granular later.</li>
+              <li><strong>Lane structure:</strong> pre-emphasis → 3-band split → per-band asym waveshaper + feedback → OTT-style parallel compression → mix.</li>
+              <li><strong>Asym shaping:</strong> separate positive/negative transfer curves (Rift-like polarity idea) via a WaveshaperNode pair.</li>
+              <li><strong>Feedback:</strong> tuned (band-local) DelayNode + GainNode; clamped to avoid runaway. ZDF filters are not in WebAudio, so we keep feedback conservative.</li>
+              <li><strong>OTT sim:</strong> per-band heavy compression in parallel, then blend via <code>ottAmt</code>. Upward comp is emulated with parallel return.</li>
+              <li><strong>AI lane:</strong> loads JSON curves for a learned nonlinearity. Future: TensorFlow.js/DDSP model that predicts per-band curves from audio or metadata.</li>
+            </ul>
+          </div>
+        </details>
+      </div>
+
+      <!-- RIGHT: Visuals / meters -->
+      <div class="panel">
+        <div class="section-title">Output Meter (RMS-ish)</div>
+        <div class="meter"><div id="meterBar" class="bar"></div></div>
+        <div class="section-title">Keyboard (click any key)</div>
+        <div id="kbd" class="kbd"></div>
+        <p class="small">Keys: A4=440Hz reference; this prototype maps linear Hz for simplicity. Replace with MIDI later.</p>
+      </div>
+    </div>
+  </div>
+
+  <script>
+  // ================================
+  // MegaSynth — WebAudio Prototype
+  // ================================
+  // Architecture overview
+  // ---------------------
+  // [Osc] --FM--> [Engine Out] -> [Hybrid Distortion Lane] -> [AI Lane Mix] -> [Master]
+  //                                     |                                    |
+  //                                  OTT/MB                                 Meter
+  // 
+  // Distortion lane (per band):
+  //   Pre-Emphasis -> Split (Low/Mid/High) -> [Asym Waveshaper] -> [Feedback] -> Sum
+  //   OTT: Parallel heavy compression per band (return) blended by ottAmt
+  //   AI: Optional learned shaper (JSON curves) blended by aiMix
+
+  // Utility: create a WaveShaper curve from a function
+  function makeCurve(fn, size = 2048) {
+    const curve = new Float32Array(size);
+    for (let i = 0; i < size; i++) {
+      const x = (i / (size - 1)) * 2 - 1; // -1 .. +1
+      curve[i] = Math.max(-1, Math.min(1, fn(x)));
+    }
+    return curve;
+  }
+
+  // Asymmetric waveshaper: applies different curves to + and - halves
+  function makeAsymCurve(posFn, negFn, size = 2048) {
+    return makeCurve((x) => (x >= 0 ? posFn(x) : negFn(x)), size);
+  }
+
+  class NeuralShaper {
+    // Prototype for AI-driven curves: load JSON { pos: [...], neg: [...] }
+    constructor(ctx) {
+      this.ctx = ctx;
+      this.pos = null; this.neg = null;
+      this.node = new WaveShaperNode(ctx, { curve: makeCurve(x => x) }); // unity until loaded
+    }
+    loadJSON(obj) {
+      if (!obj || !Array.isArray(obj.pos) || !Array.isArray(obj.neg)) return;
+      // Expect -1..+1 curve samples
+      const size = Math.min(16384, Math.max(obj.pos.length, obj.neg.length));
+      const pos = new Float32Array(size); pos.set(obj.pos.slice(0, size));
+      const neg = new Float32Array(size); neg.set(obj.neg.slice(0, size));
+      // Build a combined pos/neg curve
+      const curve = new Float32Array(size);
+      for (let i = 0; i < size; i++) {
+        const x = (i / (size - 1)) * 2 - 1;
+        curve[i] = x >= 0 ? pos[i] : neg[i];
+      }
+      this.node.curve = curve;
+      this.pos = pos; this.neg = neg;
+    }
+  }
+
+  class Band {
+    // One band in the multiband lane
+    constructor(ctx, type, freq) {
+      this.ctx = ctx;
+      this.in = new GainNode(ctx);
+      this.split = new BiquadFilterNode(ctx, { type, frequency: freq, Q: 0.707 });
+      // Core asym shaper
+      this.drive = 0.5;
+      this.ws = new WaveShaperNode(ctx, { oversample: '4x' });
+      this.updateCurve();
+      // Feedback path (conservative)
+      this.fbSend = new GainNode(ctx, { gain: 0.0 });
+      this.delay = new DelayNode(ctx, { delayTime: 0.002 }); // ~2ms tuned feedback
+      this.fbReturn = new GainNode(ctx, { gain: 1.0 });
+      // OTT parallel (return path)
+      this.ottSend = new GainNode(ctx, { gain: 1.0 });
+      this.comp = new DynamicsCompressorNode(ctx, {
+        threshold: -40, knee: 30, ratio: 12, attack: 0.003, release: 0.25
+      });
+      this.ottReturn = new GainNode(ctx, { gain: 0.0 }); // controlled globally
+      // Band output
+      this.out = new GainNode(ctx, { gain: 1.0 });
+
+      // Routing
+      this.in.connect(this.split);
+      this.split.connect(this.ws);
+      this.ws.connect(this.out);
+      // Feedback within band: out -> fbSend -> delay -> fbReturn -> in
+      this.out.connect(this.fbSend);
+      this.fbSend.connect(this.delay);
+      this.delay.connect(this.fbReturn);
+      this.fbReturn.connect(this.in);
+      // OTT parallel: split -> ottSend -> comp -> ottReturn -> out (summed)
+      this.split.connect(this.ottSend);
+      this.ottSend.connect(this.comp);
+      this.comp.connect(this.ottReturn);
+      this.ottReturn.connect(this.out);
+    }
+    setDrive(v) { this.drive = v; this.updateCurve(); }
+    setFeedback(v) { this.fbSend.gain.value = Math.min(0.95, Math.max(0, v)); }
+    setOttReturnGain(v) { this.ottReturn.gain.value = v; }
+    updateCurve() {
+      // Hybrid curve: soft clip + fold, asymmetry grows with drive
+      const d = Math.max(0.0001, this.drive);
+      const pos = (x) => Math.tanh(x * (1.5 + 4*d)) + 0.25 * Math.sin(3 * x * d);
+      const neg = (x) => Math.tanh(x * (1.2 + 3*d)) - 0.20 * Math.sin(5 * x * d);
+      this.ws.curve = makeAsymCurve(pos, neg, 4096);
+    }
+  }
+
+  class HybridDistortionLane {
+    constructor(ctx) {
+      this.ctx = ctx;
+      this.input = new GainNode(ctx);
+      this.pre = new BiquadFilterNode(ctx, { type: 'highshelf', frequency: 1500, gain: 3 });
+      this.mix = new GainNode(ctx, { gain: 0.7 }); // multiband dry/wet
+
+      // Split bands (12dB-ish LR style)
+      this.low = new Band(ctx, 'lowpass', 180);
+      this.mid = new Band(ctx, 'bandpass', 1200);
+      this.high = new Band(ctx, 'highpass', 3500);
+
+      // AI lane (post MB)
+      this.ai = new NeuralShaper(ctx);
+      this.aiMix = new GainNode(ctx, { gain: 0.0 });
+
+      // Sums
+      this.sum = new GainNode(ctx);
+      this.out = new GainNode(ctx);
+
+      // Wire pre → bands
+      this.input.connect(this.pre);
+      // Dry path to sum (for wet/dry)
+      const dry = new GainNode(ctx, { gain: 1.0 });
+      this.input.connect(dry);
+      dry.connect(this.sum);
+
+      // Pre → bands
+      this.pre.connect(this.low.in);
+      this.pre.connect(this.mid.in);
+      this.pre.connect(this.high.in);
+
+      // Sum bands → wet bus → (AI mix) → out
+      const wet = new GainNode(ctx, { gain: 1.0 });
+      this.low.out.connect(wet);
+      this.mid.out.connect(wet);
+      this.high.out.connect(wet);
+
+      wet.connect(this.ai.node);
+      this.ai.node.connect(this.aiMix);
+      wet.connect(this.sum);           // base wet portion
+      this.aiMix.connect(this.sum);    // add AI post
+
+      // Final wet/dry mix
+      this.sum.connect(this.mix);
+      this.mix.connect(this.out);
+    }
+    setPreEmphasis(db) { this.pre.gain.value = db; }
+    setMbMix(v) { this.mix.gain.value = v; }
+    setOttAmount(v) {
+      // Map OTT amount to per-band return gains
+      const g = v * 1.2; // slight boost for effect
+      this.low.setOttReturnGain(0.5 * g);
+      this.mid.setOttReturnGain(0.8 * g);
+      this.high.setOttReturnGain(1.0 * g);
+    }
+    setAiMix(v) { this.aiMix.gain.value = v; }
+  }
+
+  class Voice {
+    constructor(ctx) {
+      this.ctx = ctx;
+      this.pitch = 110;
+      this.fmRatio = 2.0;
+      this.fmDepth = 0.0; // Hz
+
+      this.osc = new OscillatorNode(ctx, { type: 'sine', frequency: this.pitch });
+      this.mod = new OscillatorNode(ctx, { type: 'sine', frequency: this.pitch * this.fmRatio });
+      this.modGain = new GainNode(ctx, { gain: 0 });
+      this.vca = new GainNode(ctx, { gain: 0.15 });
+
+      // FM routing: mod → modGain → osc.frequency
+      this.mod.connect(this.modGain);
+      this.modGain.connect(this.osc.frequency);
+
+      // Output
+      this.out = new GainNode(ctx);
+      this.osc.connect(this.vca);
+      this.vca.connect(this.out);
+
+      this.osc.start();
+      this.mod.start();
+    }
+    setType(type) { this.osc.type = type; }
+    setPitch(hz) {
+      this.pitch = hz;
+      this.osc.frequency.setTargetAtTime(hz, this.ctx.currentTime, 0.01);
+      this.mod.frequency.setTargetAtTime(hz * this.fmRatio, this.ctx.currentTime, 0.01);
+    }
+    setFmRatio(r) {
+      this.fmRatio = r;
+      this.mod.frequency.setTargetAtTime(this.pitch * r, this.ctx.currentTime, 0.01);
+    }
+    setFmDepth(hz) {
+      this.fmDepth = hz;
+      this.modGain.gain.setTargetAtTime(hz, this.ctx.currentTime, 0.01);
+    }
+  }
+
+  // Global audio objects
+  let ctx, voice, lane, master, analyser, meterData, meterBar;
+
+  function init() {
+    ctx = new (window.AudioContext || window.webkitAudioContext)({ sampleRate: 48000 });
+    voice = new Voice(ctx);
+    lane = new HybridDistortionLane(ctx);
+    master = new GainNode(ctx, { gain: 0.9 });
+
+    // Wiring: voice → lane → master → speakers
+    voice.out.connect(lane.input);
+    lane.out.connect(master);
+    master.connect(ctx.destination);
+
+    // Meter
+    analyser = new AnalyserNode(ctx, { fftSize: 1024, smoothingTimeConstant: 0.8 });
+    master.connect(analyser);
+    meterData = new Uint8Array(analyser.fftSize);
+    meterBar = document.getElementById('meterBar');
+    requestAnimationFrame(meterLoop);
+  }
+
+  function meterLoop() {
+    analyser.getByteTimeDomainData(meterData);
+    // RMS-ish
+    let sum = 0; for (let i = 0; i < meterData.length; i++) { const v = (meterData[i]-128)/128; sum += v*v; }
+    const rms = Math.sqrt(sum / meterData.length);
+    const pct = Math.min(100, (rms * 140));
+    meterBar.style.width = pct + '%';
+    requestAnimationFrame(meterLoop);
+  }
+
+  // UI binding
+  function bind(id, cb, fmt=(v)=>v) {
+    const el = document.getElementById(id);
+    const out = document.getElementById(id+'Out');
+    const update = () => { const v = Number(el.value); cb(v); if (out) out.textContent = fmt(v); };
+    el.addEventListener('input', update); update();
+  }
+
+  // Keyboard
+  function buildKeyboard() {
+    const k = document.getElementById('kbd');
+    const keys = 24; const startHz = 55; const step = (880-55)/(keys-1);
+    for (let i=0;i<keys;i++) {
+      const hz = Math.round(startHz + i*step);
+      const div = document.createElement('div');
+      div.className = 'key' + (i%2?' p':'');
+      div.title = hz + ' Hz';
+      div.addEventListener('mousedown', ()=> voice.setPitch(hz));
+      k.appendChild(div);
+    }
+  }
+
+  // File loader for AI curves
+  function bindCurveLoader() {
+    const inp = document.getElementById('curveFile');
+    inp.addEventListener('change', async (e)=>{
+      const f = e.target.files?.[0]; if (!f) return;
+      const txt = await f.text();
+      try { const obj = JSON.parse(txt); lane.ai.loadJSON(obj); alert('AI curves loaded!'); }
+      catch(err) { alert('Invalid JSON'); }
+    });
+  }
+
+  // Start/stop
+  document.getElementById('startBtn').addEventListener('click', async ()=>{
+    if (!ctx) init();
+    await ctx.resume();
+  });
+  document.getElementById('stopBtn').addEventListener('click', async ()=>{
+    if (!ctx) return; await ctx.suspend();
+  });
+
+  // Engine binds
+  document.getElementById('oscType').addEventListener('change', (e)=>{
+    if (!voice) return; voice.setType(e.target.value);
+  });
+  bind('pitch', (v)=> voice?.setPitch(v), v=>v);
+  bind('fmRatio', (v)=> voice?.setFmRatio(v), v=>v.toFixed(1));
+  bind('fmDepth', (v)=> voice?.setFmDepth(v), v=>v);
+
+  // Lane binds
+  bind('preEmph', (v)=> lane?.setPreEmphasis(v), v=>v.toFixed(1)+' dB');
+  bind('mbMix', (v)=> lane && (lane.setMbMix(v)), v=>v.toFixed(2));
+  bind('lowDrive', (v)=> lane && lane.low.setDrive(v), v=>v.toFixed(2));
+  bind('midDrive', (v)=> lane && lane.mid.setDrive(v), v=>v.toFixed(2));
+  bind('highDrive', (v)=> lane && lane.high.setDrive(v), v=>v.toFixed(2));
+  bind('lowFB', (v)=> lane && lane.low.setFeedback(v), v=>v.toFixed(2));
+  bind('midFB', (v)=> lane && lane.mid.setFeedback(v), v=>v.toFixed(2));
+  bind('highFB', (v)=> lane && lane.high.setFeedback(v), v=>v.toFixed(2));
+  bind('ottAmt', (v)=> lane && lane.setOttAmount(v), v=>v.toFixed(2));
+  bind('aiMix', (v)=> lane && lane.setAiMix(v), v=>v.toFixed(2));
+  bind('outMix', (v)=> master && (master.gain.value = v), v=>v.toFixed(2));
+
+  buildKeyboard();
+  bindCurveLoader();
+  </script>
+</body>
+</html>
